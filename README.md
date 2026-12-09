@@ -1,6 +1,6 @@
 # CVSS v4.0 calculator
 
-Deployed: https://redhatproductsecurity.github.io/cvss-v4-calculator/
+Deployed: https://
 
 ## 界面说明 / UI notes
 
@@ -42,10 +42,6 @@ Deployed: https://redhatproductsecurity.github.io/cvss-v4-calculator/
 
 评分结果与 FIRST 官方计算器一致，例如 `CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N` = **9.3 Critical**。
 `cvss_trace.js` 的最终分在 4000 组随机向量上与 `cvss_score.js` 逐一比对，结果完全一致。
-![Uploading image.png…]()
-![Uploading image.png…]()
-![Uploading image.png…]()
-![Uploading image.png…]()
 
 
 
