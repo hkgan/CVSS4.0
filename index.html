@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<!--
+Copyright (c) 2023 FIRST.ORG, Inc., Red Hat, and contributors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+-->
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, shrink-to-fit=no">
+        <meta name="color-scheme" content="light">
+        <title>CVSS v4.0 通用漏洞评分计算器</title>
+        <script src="vendor/vue.global.prod.js"></script>
+        <script>
+            // 本地依赖缺失时回退到 CDN，保证离线/在线均可用
+            if (typeof Vue === "undefined") {
+                document.write('<script src="https://unpkg.com/vue@3.2.45/dist/vue.global.prod.js"><\/script>');
+            }
+        </script>
+        <script src="cvss_config.js?v=2"></script>
+        <script src="cvss_details.js?v=1"></script>
+        <script src="cvss_lookup.js?v=5"></script>
+        <script src="cvss_score.js?v=2"></script>
+        <script src="cvss_trace.js?v=1"></script>
+        <script src="max_composed.js?v=1"></script>
+        <script src="max_severity.js?v=1"></script>
+        <script src="metrics.js?v=1"></script>
+        <script src="i18n.js?v=3"></script>
+        <link rel="stylesheet" href="styles.css?v=16">
+        <link rel="icon" href="data:,">
+    </head>
+    <body>
+        <div id="app">
+            <div class="backdrop" aria-hidden="true"></div>
+
+            <header class="topbar">
+                <div class="topbar-inner">
+                    <div class="brand">
+                        <span class="brand-mark">CVSS<em>v4.0</em></span>
+                        <span class="brand-copy">
+                            <strong>{{ t('appTitle') }}</strong>
+                            <small>{{ t('appSubtitle') }}</small>
+                        </span>
+                    </div>
+                    <div class="topbar-tools">
+                        <div class="lang-switch" role="group" :aria-label="t('langLabel')">
+                            <button type="button" :class="{ 'is-on': lang === 'zh' }" @click="setLang('zh')">中文</button>
+                            <button type="button" :class="{ 'is-on': lang === 'en' }" @click="setLang('en')">EN</button>
+                        </div>
+                        <button type="button" class="btn-ghost" @click="onReset()">
+                            <span class="ico" aria-hidden="true">↺</span>{{ t('reset') }}
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <main class="page">
+                <aside class="side">
+                    <section class="score-card">
+                        <div class="score-head">
+                            <span class="nom-badge" :title="t('nomenclatureHint')">{{ nomenclature }}</span>
+                            <span class="sev-chip" :class="sevClass">{{ severityText() }}</span>
+                        </div>
+
+                        <div class="gauge">
+                            <span class="gauge-num" :class="sevClass">{{ score }}</span>
+                            <span class="gauge-of">/ 10</span>
+                        </div>
+
+                        <div class="scale">
+                            <div class="scale-track">
+                                <span class="scale-marker" :style="{ left: scorePercent + '%' }"></span>
+                            </div>
+                            <div class="scale-labels">
+                                <span>0.0</span><span>4.0</span><span>7.0</span><span>9.0</span><span>10.0</span>
+                            </div>
+                        </div>
+
+                        <div class="vector-block">
+                            <code class="vector-code" @click="copyVector()">{{ vector }}</code>
+                            <button type="button" class="copy-btn" :title="t('copyTip')" @click="copyVector()">
+                                <span>{{ t('copyLabel') }}</span>
+                            </button>
+                        </div>
+
+                        <div class="score-grid">
+                            <div class="score-cell">
+                                <span>{{ t('baseScore') }}</span>
+                                <strong>{{ baseScore }}</strong>
+                            </div>
+                            <div class="score-cell">
+                                <span>{{ t('threatScore') }}</span>
+                                <strong>{{ threatScore }}</strong>
+                            </div>
+                            <div class="score-cell">
+                                <span>{{ t('envScore') }}</span>
+                                <strong>{{ envScore }}</strong>
+                            </div>
+                        </div>
+
+                        <button type="button" class="btn-primary" @click="openReport()">{{ t('genReport') }}</button>
+
+                        <div class="btn-row">
+                            <button type="button" class="btn-outline" @click="copyLink()">{{ t('copyLink') }}</button>
+                            <button type="button" class="btn-outline" @click="onReset()">{{ t('reset') }}</button>
+                        </div>
+                    </section>
+
+                    <section class="macro-card">
+                        <div class="macro-row">
+                            <span class="macro-key">
+                                {{ t('macroVectorLabel') }}<em v-if="lang === 'zh'">MacroVector</em>
+                            </span>
+                            <strong class="mono">{{ macroVector }}</strong>
+                        </div>
+                        <div class="macro-row">
+                            <span class="macro-key" :title="t('nomenclatureHint')">{{ t('nomenclatureLabel') }}</span>
+                            <strong>{{ nomenclature }}</strong>
+                        </div>
+                        <button type="button" class="btn-outline w-full" @click="openTrace()">{{ t('viewCalc') }}</button>
+                    </section>
+
+                    <section class="legend-card">
+                        <div class="legend-grid">
+                            <div class="legend-item" v-for="band in levelBands()" :key="band.cls">
+                                <i class="dot" :class="band.cls"></i>
+                                <span>{{ band.label }} {{ band.range }}</span>
+                            </div>
+                        </div>
+                    </section>
+                </aside>
+
+                <div class="metrics">
+                    <section class="type-card"
+                             v-for="(section, sIndex) in sectionList"
+                             :key="section.key"
+                             :style="{ '--accent': section.accent, '--accent-deep': section.accentDeep }">
+                        <header class="type-head">
+                            <span class="type-index">{{ ('0' + (sIndex + 1)).slice(-2) }}</span>
+                            <div class="type-copy">
+                                <h2>{{ typeTitle(section.key) }}</h2>
+                                <p v-if="typeDesc(section.key)">{{ typeDesc(section.key) }}</p>
+                            </div>
+                            <span class="type-fill" :class="{ 'is-optional': isOptionalSection(section.key) }">
+                                {{ isOptionalSection(section.key) ? t('optionalNote') : fillLabel(section.data.fill) }}
+                            </span>
+                        </header>
+
+                        <div class="type-body">
+                            <div class="metric-group" v-for="(groupData, groupName) in section.data.metric_groups" :key="groupName">
+                                <h3 class="group-title" v-if="groupName">
+                                    <span class="group-line" aria-hidden="true"></span>{{ groupLabel(groupName) }}
+                                </h3>
+
+                                <div class="metric" v-for="(metricData, metricKey) in groupData" :key="metricData.short">
+                                    <div class="metric-head">
+                                        <span class="metric-name">{{ metricName(metricData, metricKey) }}</span>
+                                        <code class="metric-code">{{ metricData.short }}</code>
+                                        <span class="metric-info" tabindex="0" role="note"
+                                              :aria-label="t('metricTooltipHint')"
+                                              :data-tip="metricTip(metricData, metricKey)">i</span>
+                                    </div>
+
+                                    <div class="metric-options">
+                                        <button type="button"
+                                                v-for="([optionKey, optionData]) in optionEntries(metricData)"
+                                                :key="optionData.value"
+                                                class="opt"
+                                                :class="{ 'is-active': cvssSelected[metricData.short] === optionData.value }"
+                                                :data-tip="optionTip(metricData, optionData)"
+                                                @click="onButton(metricData.short, optionData.value)">
+                                            <span class="opt-label">{{ optionName(metricData, optionData, optionKey) }}</span>
+                                            <span class="opt-code" v-if="showOptCode(metricData, optionData, optionKey)">{{ optionData.value }}</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <footer class="page-foot">
+                        <p>{{ t('footerNote') }}</p>
+                        <p class="foot-links">
+                            <span>{{ t('footerLinks') }}</span>
+                            <a href="https://www.first.org/cvss/v4.0/specification" target="_blank" rel="noopener">{{ t('linkSpec') }}</a>
+                            <a href="https://www.first.org/cvss/v4.0/user-guide" target="_blank" rel="noopener">{{ t('linkUserGuide') }}</a>
+                            <a href="https://www.first.org/cvss/v4.0/examples" target="_blank" rel="noopener">{{ t('linkExamples') }}</a>
+                            <a href="https://www.first.org/cvss/v4.0/faq" target="_blank" rel="noopener">{{ t('linkFaq') }}</a>
+                        </p>
+                    </footer>
+                </div>
+            </main>
+
+            <!-- 评估报告 / Assessment report -->
+            <transition name="fade">
+                <div class="modal-mask" v-if="showReport" @click.self="closeReport()">
+                    <div class="modal modal-report" role="dialog" aria-modal="true">
+                        <header class="modal-head">
+                            <h2>{{ t('reportTitle') }}</h2>
+                            <button type="button" class="modal-close" :aria-label="t('close')" @click="closeReport()">✕</button>
+                        </header>
+
+                        <div class="modal-body report-grid">
+                            <div class="report-form">
+                                <label class="field">
+                                    <span>{{ t('fName') }}</span>
+                                    <input type="text" v-model="form.name" :placeholder="t('fNamePh')">
+                                </label>
+
+                                <div class="field-row">
+                                    <label class="field">
+                                        <span>{{ t('fId') }}</span>
+                                        <input type="text" v-model="form.id" :placeholder="t('fIdPh')">
+                                    </label>
+                                    <label class="field">
+                                        <span>{{ t('fDate') }}</span>
+                                        <input type="date" v-model="form.date">
+                                    </label>
+                                </div>
+
+                                <label class="field">
+                                    <span>{{ t('fAsset') }}</span>
+                                    <input type="text" v-model="form.asset" :placeholder="t('fAssetPh')">
+                                </label>
+
+                                <label class="field">
+                                    <span>{{ t('fOwner') }}</span>
+                                    <input type="text" v-model="form.owner" :placeholder="t('fOwnerPh')">
+                                </label>
+
+                                <label class="field">
+                                    <span>{{ t('fDesc') }}</span>
+                                    <textarea rows="3" v-model="form.description" :placeholder="t('fDescPh')"></textarea>
+                                </label>
+
+                                <label class="field">
+                                    <span>{{ t('fAction') }}</span>
+                                    <textarea rows="4" v-model="form.actions" :placeholder="t('fActionPh')"></textarea>
+                                </label>
+
+                                <p class="form-hint">{{ t('reportHint') }}</p>
+                            </div>
+
+                            <div class="report-preview">
+                                <div class="rp-print-head" v-if="form.name || form.id || form.asset || form.owner">
+                                    <strong v-if="form.name">{{ form.name }}</strong>
+                                    <span v-if="form.id">{{ form.id }}</span>
+                                    <span v-if="form.asset">{{ form.asset }}</span>
+                                    <span v-if="form.owner">{{ form.owner }}</span>
+                                </div>
+
+                                <h3 class="rp-title">{{ t('reportTitle') }}</h3>
+                                <p class="rp-meta">{{ reportMeta }}</p>
+
+                                <div class="rp-score">
+                                    <span class="rp-num" :class="sevClass">{{ score }}</span>
+                                    <span class="rp-chip" :class="sevClass">{{ severityText() }}</span>
+                                </div>
+
+                                <dl class="rp-facts" :class="lang">
+                                    <div><dt>{{ t('baseScore') }}</dt><dd>{{ baseScore }}</dd></div>
+                                    <div><dt>{{ t('threatScore') }}</dt><dd>{{ threatScore }}</dd></div>
+                                    <div><dt>{{ t('envScore') }}</dt><dd>{{ envScore }}</dd></div>
+                                    <div><dt>{{ t('macroVectorLabel') }}</dt><dd>{{ macroVector }}</dd></div>
+                                    <div class="wide"><dt>{{ t('vectorShort') }}</dt><dd class="mono">{{ vector }}</dd></div>
+                                </dl>
+
+                                <h4 class="rp-sub">{{ t('repAdvice') }}</h4>
+                                <ol class="rp-list">
+                                    <li v-for="(item, index) in adviceLines()" :key="index">{{ item }}</li>
+                                </ol>
+
+                                <h4 class="rp-sub">{{ t('repNotes') }}</h4>
+                                <p class="rp-note">{{ t('reportNote') }}</p>
+                            </div>
+                        </div>
+
+                        <footer class="modal-foot">
+                            <div class="foot-actions">
+                                <button type="button" class="btn-outline" @click="copyMarkdown()">{{ t('copyMd') }}</button>
+                                <button type="button" class="btn-outline" @click="downloadJson()">{{ t('downloadJson') }}</button>
+                                <button type="button" class="btn-outline" @click="saveRecord()">{{ t('saveRecord') }}</button>
+                                <button type="button" class="btn-primary sm" @click="printReport()">{{ t('printPdf') }}</button>
+                            </div>
+                        </footer>
+                    </div>
+                </div>
+            </transition>
+
+            <!-- 评分计算过程 / Score calculation -->
+            <transition name="fade">
+                <div class="modal-mask" v-if="showTrace" @click.self="closeTrace()">
+                    <div class="modal modal-trace" role="dialog" aria-modal="true">
+                        <header class="modal-head">
+                            <h2>{{ t('traceTitle') }}</h2>
+                            <button type="button" class="modal-close" :aria-label="t('close')" @click="closeTrace()">✕</button>
+                        </header>
+
+                        <div class="modal-body">
+                            <p class="trace-intro">{{ t('traceIntro') }}</p>
+
+                            <p class="trace-empty" v-if="trace.shortCircuit">{{ t('traceZero') }}</p>
+
+                            <div class="trace-table-wrap" v-else>
+                                <table class="trace-table">
+                                    <thead>
+                                        <tr>
+                                            <th>{{ t('traceColEq') }}</th>
+                                            <th>{{ t('traceColValue') }}</th>
+                                            <th>{{ t('traceColBase') }}</th>
+                                            <th>{{ t('traceColNext') }}</th>
+                                            <th>{{ t('traceColDiff') }}</th>
+                                            <th>{{ t('traceColDepth') }}</th>
+                                            <th>{{ t('traceColDistance') }}</th>
+                                            <th>{{ t('traceColRatio') }}</th>
+                                            <th>{{ t('traceColCut') }}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="row in traceRows" :key="row.key">
+                                            <td class="eq">{{ row.key }}</td>
+                                            <td>{{ row.value }}</td>
+                                            <td>{{ formatNumber(row.base) }}</td>
+                                            <td>{{ row.next === null ? '—' : formatNumber(row.next) }}</td>
+                                            <td>{{ row.diff === null ? '—' : formatNumber(row.diff) }}</td>
+                                            <td>{{ row.depth }}</td>
+                                            <td>{{ formatNumber(row.distance) }}</td>
+                                            <td>{{ formatRatio(row.ratio) }}</td>
+                                            <td>{{ formatCut(row.cut) }}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <p class="trace-note">{{ t('traceNote') }}</p>
+                            <p class="trace-foot">{{ t('traceFoot') }}</p>
+                        </div>
+                    </div>
+                </div>
+            </transition>
+
+            <transition name="toast">
+                <div class="toast" v-if="toast">{{ toast }}</div>
+            </transition>
+        </div>
+
+        <script src="app.js?v=14"></script>
+    </body>
+</html>
